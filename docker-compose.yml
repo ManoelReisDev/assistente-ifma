@@ -1,0 +1,90 @@
+services:
+  app:
+    build:
+      context: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: ${PORT:-8000}
+      WEB_RATE_LIMIT_DB: ${WEB_RATE_LIMIT_DB:-data/web/rate-limits.sqlite3}
+    expose:
+      - "${PORT:-8000}"
+    volumes:
+      - ./data:/app/data
+      - ./evaluation:/app/evaluation
+    networks:
+      backend:
+        ipv4_address: 172.30.0.3
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/' % os.getenv('PORT', '8000'), timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-:80}
+      PORT: ${PORT:-8000}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./scripts/start-caddy.sh:/usr/local/bin/start-caddy.sh:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    entrypoint:
+      - /bin/sh
+      - /usr/local/bin/start-caddy.sh
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: 172.30.0.2
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:2019/config/
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

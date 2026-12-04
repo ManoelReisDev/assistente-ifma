@@ -592,6 +592,39 @@ Repita carregamento em cada terminal. Não imprima/versione a chave; alternativa
 
 Não há variáveis `CHUNK_SIZE`, `MODEL` ou equivalentes. Caminhos são flags; demais parâmetros, `Settings` no núcleo. Mudar modelo/dimensão de embeddings, coleção ou divisão torna índice incompatível. Modelo de geração não participa da compatibilidade, mas sua mudança exige nova avaliação.
 
+### Execução containerizada
+
+O Docker Compose executa a aplicação FastAPI/Uvicorn (`academic_assistant.web:app`) atrás do Caddy. A porta 8000 não é publicada no host: somente o serviço Caddy pode alcançar o app pela rede Docker. O Uvicorn aceita `X-Forwarded-For` exclusivamente do IP fixo do Caddy nessa rede, permitindo que o rate limit por IP veja o cliente sem confiar em cabeçalhos enviados diretamente por outros containers. O processo da aplicação usa o usuário não-root UID/GID 1000.
+
+Configure a chave NVIDIA no arquivo local `.env` antes de iniciar:
+
+```bash
+cp .env.example .env
+# Edite .env e substitua a chave fictícia por uma chave NVIDIA válida.
+docker compose up -d --build
+```
+
+Por padrão, abra `http://localhost` (Caddy em `:80`). Para HTTPS automático, defina `APP_DOMAIN=assistente.exemplo.edu.br` para um domínio público apontado para o host, com as portas 80 e 443 acessíveis pela internet; Caddy obtém e renova certificados Let's Encrypt. Os volumes nomeados `caddy_data` e `caddy_config` preservam certificados e configuração ACME. O Caddy publica as portas 80/443 e redireciona HTTP para HTTPS quando há domínio válido.
+
+Basic Auth é opcional, mas deve ser habilitado antes de expor o serviço publicamente para proteger o uso da quota NVIDIA. Gere o hash com:
+
+```bash
+docker run --rm caddy:2-alpine caddy hash-password
+```
+
+Defina `CADDY_BASIC_AUTH_USER` e `CADDY_BASIC_AUTH_HASH` juntos no `.env`; coloque o hash bcrypt entre aspas simples para que os `$` sejam preservados. Se apenas uma das duas variáveis for configurada, o Caddy não inicia. Sem ambas, o acesso permanece sem autenticação. Após alterar domínio ou credenciais, recrie os serviços com `docker compose up -d`.
+
+`PORT` pode alterar a porta interna do app; `WEB_RATE_LIMIT_*` e `NVIDIA_API_KEY` são carregadas do `.env`. Os bind mounts `./data` e `./evaluation` preservam PDFs, índice ChromaDB, banco SQLite de rate-limit, inventário do corpus e resultados locais entre recriações do container. O UID/GID 1000 do processo precisa ter permissão de escrita nessas pastas para indexar documentos e atualizar o rate-limit; ajuste a propriedade/permissões no host se necessário. A rede Docker usa a sub-rede `172.30.0.0/24`; altere-a junto com o IP confiável configurado no Dockerfile se houver conflito com redes existentes.
+
+Para acompanhar a inicialização e verificar a saúde HTTP:
+
+```bash
+docker compose ps
+docker compose logs -f app caddy
+```
+
+Os healthchecks confirmam que a rota principal responde e que o admin local do Caddy está ativo, mas não testam credenciais NVIDIA, inventário ou índice. Para parar sem remover os dados persistidos, execute `docker compose down`. A imagem usa Python 3.10, instala as dependências travadas com uv e não inclui testes, PDFs locais ou relatórios no build. Não há serviço de banco externo: ChromaDB e SQLite são locais; embeddings e geração dependem da API NVIDIA.
+
 ### Interface web local
 
 Neste ambiente, já foi preparado `.venv-web`. Para iniciar com um comando:
@@ -616,7 +649,7 @@ O chat apresenta a resposta validada e, abaixo, cada fonte com nome do documento
 
 Cada pergunta é independente: mensagens anteriores **não são enviadas ao modelo**. O histórico visual fica somente na memória da página, sem cookies, armazenamento local ou banco de conversas. Recarregar ou clicar em “Limpar conversa” descarta as mensagens exibidas. Cada pergunta registra visualmente o contexto utilizado, mesmo que os seletores sejam alterados depois.
 
-A página e seus recursos são locais, sem CDN ou fontes externas. A chave permanece no servidor. A consulta continua enviando a pergunta ao serviço de embeddings NVIDIA e pergunta/trechos recuperados à geração NVIDIA, como no fluxo CLI. PDFs completos não são disponibilizados pela web. Não há upload, administração, login, streaming ou publicação. O endereço de escuta padrão documentado é apenas loopback; esta entrega não prepara acesso pela internet ou rede interna.
+A página e seus recursos são locais, sem CDN ou fontes externas. A chave permanece no servidor. A consulta continua enviando a pergunta ao serviço de embeddings NVIDIA e pergunta/trechos recuperados à geração NVIDIA, como no fluxo CLI. PDFs completos não são disponibilizados pela web. A aplicação não implementa upload, administração, autenticação ou streaming; no deploy via Compose, a autenticação Basic opcional do Caddy protege as rotas antes de encaminhá-las ao app. O launcher local `run-web.sh` continua restrito a loopback e não usa o proxy.
 
 **API local:**
 

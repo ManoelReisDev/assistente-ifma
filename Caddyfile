@@ -1,0 +1,4 @@
+{$APP_DOMAIN} {
+	import /tmp/caddy-auth.caddy
+	reverse_proxy app:{$PORT}
+}
