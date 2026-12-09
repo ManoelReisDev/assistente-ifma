@@ -79,6 +79,50 @@ services:
       retries: 3
       start_period: 10s
 
+  ingest:
+    build:
+      context: .
+    profiles:
+      - tools
+    restart: "no"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./evaluation:/app/evaluation
+    entrypoint:
+      - python
+      - -m
+      - academic_assistant
+      - ingest
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  indexer:
+    build:
+      context: .
+    profiles:
+      - tools
+    restart: "no"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./evaluation:/app/evaluation
+    entrypoint:
+      - python
+      - -m
+      - academic_assistant
+      - index
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
 networks:
   backend:
     ipam:
